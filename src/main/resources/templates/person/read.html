@@ -1,0 +1,470 @@
+<!DOCTYPE HTML>
+<html xmlns:layout="http://www.w3.org/1999/xhtml" xmlns:th="http://www.w3.org/1999/xhtml"
+    layout:decorate="~{layouts/base}" lang="en">
+
+
+<!-- page style -->
+<th:block layout:fragment="style" th:remove="tag">
+    <style>
+        /* Initial styling for the profile picture */
+        .profile-picture-container img {
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            transition: transform 0.3s ease;
+            opacity: 1;
+            transform-origin: bottom center;
+            /* Set anchor point to bottom center */
+        }
+
+        /* Enlarges the profile picture when hovered */
+        .profile-picture-container:hover img {
+            transform: scale(2);
+            /* Enlarges the image */
+            opacity: 1;
+        }
+    </style>
+</th:block>
+
+<!-- page title -->
+<th:block layout:fragment="title" th:remove="tag">Person List</th:block>
+
+<th:block layout:fragment="body" th:remove="tag">
+    <div class="container">
+
+        <h3>Person Viewer</h3>
+
+        <!-- Shown to Teachers and Admins. Thymeleaf's th:text and th:href escape every value. -->
+        <section id="capstoneRequests" class="mb-4" th:if="${capstoneRequests != null}">
+            <h5>Mentor project requests</h5>
+            <div id="capstoneRequestError" class="alert alert-danger d-none" role="alert"></div>
+            <div id="capstoneRequestNotice" class="alert alert-warning d-none" role="status"></div>
+            <p id="capstoneRequestsEmpty" th:classappend="${capstoneRequests.isEmpty()} ? '' : 'd-none'">No mentor project requests are waiting.</p>
+            <div class="table-responsive" th:unless="${capstoneRequests.isEmpty()}">
+                <table class="table table-sm">
+                    <thead><tr><th>Mentor</th><th>Project</th><th>Requested</th><th>Decision</th></tr></thead>
+                    <tbody>
+                        <tr th:each="capstoneRequest : ${capstoneRequests}"
+                            th:attr="data-person-id=${capstoneRequest.personId},data-project=${capstoneRequest.project}">
+                            <td th:text="${capstoneRequest.mentor}"></td>
+                            <td><a target="_blank" rel="noopener noreferrer" th:href="${capstonePagesUrl + capstoneRequest.project}" th:text="${capstoneRequest.project}"></a></td>
+                            <td th:text="${capstoneRequest.requestedAt}"></td>
+                            <td>
+                                <button type="button" class="btn btn-success btn-sm" data-capstone-decision="approve">Approve</button>
+                                <button type="button" class="btn btn-danger btn-sm" data-capstone-decision="deny">Deny</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Column visibility toggle buttons -->
+        <div class="d-flex flex-wrap mb-3">
+            <button class="btn btn-secondary toggle-column active" data-column="0">ID#</button>
+            <button class="btn btn-secondary toggle-column active" data-column="1">UID</button>
+            <button class="btn btn-secondary toggle-column active" data-column="2">Name</button>
+            <button class="btn btn-secondary toggle-column inactive" data-column="3">Email</button>
+            <button class="btn btn-secondary toggle-column inactive" data-column="4">KSM</button>
+            <button class="btn btn-secondary toggle-column active" data-column="5">PFP</button>
+            <button class="btn btn-secondary toggle-column inactive" data-column="6">SID</button>
+            <button class="btn btn-secondary toggle-column active" data-column="7">Action</button>
+            <button class="btn btn-secondary toggle-column inactive" data-column="8">Import/Export</button>
+        </div>
+        <br>
+
+        <div class="row align-items-md-stretch table-responsive">
+            <!-- Table displaying the list of persons -->
+            <table id="personTable" class="table">
+                <thead>
+                    <tr>
+                        <th>ID#</th>
+                        <th>UID</th>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>KSM</th>
+                        <th>PFP</th>
+                        <th>SID</th>
+                        <th>Action</th>
+                        <th>Import/Export</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="person : ${list}">
+                        <td th:text="${person.id}">Person ID</td>
+                        <td>
+                            <a th:href="'https://github.com/' + ${person.uid}" target="_blank" rel="noopener noreferrer"
+                                th:text="${person.uid}">User UID</a>
+                        </td>
+                        <td th:text="${person.name}">Name</td>
+                        <td th:text="${person.email}">Email</td>
+                        <td>
+                            <img th:src="@{${person.kasmServerNeeded} ? 'https://github.com/user-attachments/assets/da1c6827-8c47-4ba9-a979-980eb3c685cd' : 'https://github.com/user-attachments/assets/53e808fc-3c01-4cae-b403-73116a71122f'}"
+                                class="custom-checkbox" alt="KSM Status" style="width: 20px; height: 20px;" />
+                        </td>
+                        <td>
+                            <div class="profile-picture-container">
+                                <a id="profile-link-${person.id}" th:data-person-id="${person.id}" target="_blank" rel="noopener noreferrer">
+                                    <img id="profile-img-${person.id}"
+                                        th:src="${#strings.isEmpty(person.pfp)} ? 'https://github.com/' + person.uid + '.png' : person.pfp"
+                                        alt="Profile Picture"
+                                        onerror="this.onerror=null; this.src='/images/default.png';" />
+                                </a>
+                            </div>
+                        </td>
+                        <td th:text="${person.sid}">Student ID</td>
+                        <td>
+                            <a th:href="@{/mvc/person/update/{id}(id = ${person.id})}" class="btn btn-warning btn-sm"
+                                name="update">Update</a>
+                            <a sec:authorize="hasRole('ROLE_ADMIN')"
+                                th:href="@{/mvc/person/update/roles/{id}(id = ${person.id})}"
+                                class="btn btn-warning btn-sm" name="update">Update Roles</a>
+                            <button sec:authorize="hasRole('ROLE_ADMIN')"
+                                class="btn btn-secondary btn-sm"
+                                th:attr="data-id=${person.id}, data-name=${person.name}"
+                                onclick="openResetModal(this)">Reset Password</button>
+                            <a th:href="@{/mvc/person/delete/{id}(id = ${person.id})}"
+                                class="btn btn-danger btn-sm">Delete</a>
+                        </td>
+                        <td>
+                            <button class="btn btn-info btn-sm" th:attr="data-id=${person.id}" onclick="exportRow(this)">Export</button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="mt-3">
+            <button class="btn btn-success" onclick="exportPersonCSV()">Export CSV</button>
+            <button class="btn btn-info" onclick="document.getElementById('csvFileInput').click()">Import CSV</button>
+            <input type="file" id="csvFileInput" accept=".csv" style="display:none" onchange="importCSV(event)">
+        </div>
+
+    </div>
+</th:block>
+
+<!-- Overlay for update page-->
+<th:block layout:fragment="overlay-body" th:remove="tag">
+    <div id="overlay-Container"></div>
+</th:block>
+
+<!-- scripts -->
+<th:block layout:fragment="script" th:remove="tag">
+    <!-- Admin Reset Password Modal -->
+    <div class="modal fade" id="resetPasswordModal" tabindex="-1" aria-labelledby="resetPasswordModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="resetPasswordModalLabel">Reset Password</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Reset password for <strong id="resetPersonName"></strong> to the default password?</p>
+                    <div id="resetModalMessage" class="alert d-none"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-warning" id="confirmResetBtn" onclick="confirmReset()">Reset Password</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let resetPersonId = null;
+
+        document.getElementById('capstoneRequests')?.addEventListener('click', async (event) => {
+            const button = event.target.closest('[data-capstone-decision]');
+            if (!button) return;
+            const row = button.closest('tr');
+            const errorBox = document.getElementById('capstoneRequestError');
+            const noticeBox = document.getElementById('capstoneRequestNotice');
+            noticeBox.classList.add('d-none');
+            const buttons = row.querySelectorAll('button');
+            buttons.forEach((control) => { control.disabled = true; });
+            errorBox.classList.add('d-none');
+            try {
+                const response = await fetch(`/mvc/person/capstones/${row.dataset.personId}/${button.dataset.capstoneDecision}`, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json', 'X-Origin': 'client' },
+                    body: JSON.stringify({ project: row.dataset.project }),
+                });
+                if (!response.ok) {
+                    const body = await response.json().catch(() => ({}));
+                    throw new Error(body.message || `The server could not save that (${response.status}).`);
+                }
+                // an approval answers with a warning when the mentor could not be put in the project's chat
+                const done = await response.json().catch(() => ({}));
+                if (done.warning) {
+                    noticeBox.textContent = done.warning;
+                    noticeBox.classList.remove('d-none');
+                }
+                const rows = row.parentElement;
+                row.remove();
+                if (!rows.children.length) {
+                    rows.closest('.table-responsive').classList.add('d-none');
+                    document.getElementById('capstoneRequestsEmpty').classList.remove('d-none');
+                }
+            } catch (error) {
+                errorBox.textContent = error.message;
+                errorBox.classList.remove('d-none');
+                buttons.forEach((control) => { control.disabled = false; });
+            }
+        });
+
+        function openResetModal(btn) {
+            resetPersonId = btn.getAttribute('data-id');
+            document.getElementById('resetPersonName').textContent = btn.getAttribute('data-name');
+            const msgEl = document.getElementById('resetModalMessage');
+            msgEl.className = 'alert d-none';
+            msgEl.textContent = '';
+            const modal = new bootstrap.Modal(document.getElementById('resetPasswordModal'));
+            modal.show();
+        }
+
+        function confirmReset() {
+            if (!resetPersonId) return;
+            const btn = document.getElementById('confirmResetBtn');
+            btn.disabled = true;
+            fetch('/mvc/person/reset/admin/' + resetPersonId, { method: 'POST' })
+                .then(res => {
+                    const msgEl = document.getElementById('resetModalMessage');
+                    msgEl.classList.remove('d-none');
+                    if (res.ok) {
+                        msgEl.className = 'alert alert-success';
+                        msgEl.textContent = 'Password reset to default successfully.';
+                        setTimeout(() => bootstrap.Modal.getInstance(document.getElementById('resetPasswordModal')).hide(), 1500);
+                    } else if (res.status === 403) {
+                        msgEl.className = 'alert alert-danger';
+                        msgEl.textContent = 'Permission denied.';
+                    } else if (res.status === 404) {
+                        msgEl.className = 'alert alert-danger';
+                        msgEl.textContent = 'User not found.';
+                    } else {
+                        msgEl.className = 'alert alert-danger';
+                        msgEl.textContent = 'Reset failed.';
+                    }
+                    btn.disabled = false;
+                })
+                .catch(() => {
+                    const msgEl = document.getElementById('resetModalMessage');
+                    msgEl.className = 'alert alert-danger';
+                    msgEl.textContent = 'Network error.';
+                    btn.disabled = false;
+                });
+        }
+    </script>
+
+    <script>
+        function exportRow(btn) {
+            const id = btn.getAttribute('data-id');
+            fetch('/api/person/' + id)
+                .then(res => res.json())
+                .then(data => {
+                    const s = JSON.stringify(data, null, 2);
+                    const blob = new Blob([s], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url; a.download = 'person-' + id + '.json'; a.click();
+                    URL.revokeObjectURL(url);
+                })
+                .catch(e => alert('Export failed: ' + e));
+        }
+
+        function exportPersonCSV() {
+            const table = document.getElementById('personTable');
+            let csv = [];
+
+            // Export DTO-compatible headers to support import round-trips.
+            const headers = ['uid', 'name', 'email', 'sid', 'pfp', 'password'];
+            csv.push(headers.join(','));
+
+            const csvEscape = (value) => {
+                const cell = String(value ?? '');
+                if (cell.includes(',') || cell.includes('"') || cell.includes('\n')) {
+                    return '"' + cell.replace(/"/g, '""') + '"';
+                }
+                return cell;
+            };
+
+            const htmlToText = (html) => {
+                const div = document.createElement('div');
+                div.innerHTML = String(html ?? '');
+                return (div.textContent || '').trim();
+            };
+
+            const htmlToImageSrc = (html) => {
+                const div = document.createElement('div');
+                div.innerHTML = String(html ?? '');
+                return div.querySelector('img')?.getAttribute('src') || '';
+            };
+
+            let exportedRowCount = 0;
+            const jq = window.jQuery || window.$;
+            if (jq && jq.fn && jq.fn.DataTable && jq.fn.DataTable.isDataTable('#personTable')) {
+                const dt = jq('#personTable').DataTable();
+                dt.rows({ search: 'applied' }).data().toArray().forEach(cols => {
+                    if (!Array.isArray(cols) || cols.length < 7) return;
+
+                    const uid = htmlToText(cols[1]);
+                    const name = htmlToText(cols[2]);
+                    const email = htmlToText(cols[3]);
+                    const sid = htmlToText(cols[6]);
+                    const pfp = htmlToImageSrc(cols[5]);
+                    const password = '';
+
+                    csv.push([uid, name, email, sid, pfp, password].map(csvEscape).join(','));
+                    exportedRowCount++;
+                });
+            }
+
+            if (exportedRowCount === 0) {
+                // Fallback if DataTables is unavailable or returns no rows.
+                const rows = table.querySelectorAll('tbody tr');
+                rows.forEach(tr => {
+                    const cols = tr.querySelectorAll('td');
+                    if (cols.length < 7) return;
+
+                    const uid = cols[1].querySelector('a')?.textContent.trim() || '';
+                    const name = cols[2].textContent.trim();
+                    const email = cols[3].textContent.trim();
+                    const pfp = cols[5].querySelector('img')?.getAttribute('src') || '';
+                    const sid = cols[6].textContent.trim();
+                    const password = '';
+
+                    csv.push([uid, name, email, sid, pfp, password].map(csvEscape).join(','));
+                    exportedRowCount++;
+                });
+            }
+
+            if (exportedRowCount === 0) {
+                alert('No rows to export.');
+                return;
+            }
+
+            // Download CSV
+            const csvContent = csv.join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'persons.csv';
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+            document.body.removeChild(a);
+        }
+
+        // Backward compatibility in case anything still calls exportCSV().
+        window.exportCSV = exportPersonCSV;
+
+        function normalizePersonHeader(header) {
+            const h = (header || '').trim().toLowerCase();
+            if (h === 'uid') return 'uid';
+            if (h === 'name') return 'name';
+            if (h === 'email') return 'email';
+            if (h === 'sid' || h === 'student id') return 'sid';
+            if (h === 'pfp') return 'pfp';
+            if (h === 'password') return 'password';
+            if (h === 'kasmserverneeded' || h === 'ksm' || h === 'kasm server needed') return 'kasmServerNeeded';
+            return null;
+        }
+
+        function importCSV(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                const lines = text.split('\n');
+
+                if (lines.length < 2) {
+                    alert('CSV file is empty or invalid');
+                    return;
+                }
+
+                // Parse CSV and create persons
+                const rawHeaders = parseCSVLine(lines[0]).map(h => h.trim());
+                const headers = rawHeaders.map(normalizePersonHeader);
+                let imported = 0;
+                let failed = 0;
+
+                const promises = [];
+                for (let i = 1; i < lines.length; i++) {
+                    if (lines[i].trim() === '') continue;
+
+                    const values = parseCSVLine(lines[i]);
+                    const person = {};
+
+                    headers.forEach((header, index) => {
+                        if (!header || values[index] === undefined || values[index] === '') return;
+                        if (header === 'kasmServerNeeded') return;
+                        person[header] = values[index];
+                    });
+
+                    // Send to backend API
+                    const promise = fetch('/api/person/create', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify(person)
+                    })
+                    .then(response => {
+                        if (response.ok) {
+                            imported++;
+                        } else {
+                            failed++;
+                        }
+                    })
+                    .catch(error => {
+                        failed++;
+                        console.error('Error importing row:', error);
+                    });
+
+                    promises.push(promise);
+                }
+
+                Promise.all(promises).then(() => {
+                    alert(`Import complete! Imported: ${imported}, Failed: ${failed}`);
+                    location.reload();
+                });
+            };
+
+            reader.readAsText(file);
+        }
+
+        function parseCSVLine(line) {
+            const result = [];
+            let current = '';
+            let inQuotes = false;
+
+            for (let i = 0; i < line.length; i++) {
+                const char = line[i];
+                if (char === '"') {
+                    if (inQuotes && line[i + 1] === '"') {
+                        current += '"';
+                        i++;
+                    } else {
+                        inQuotes = !inQuotes;
+                    }
+                } else if (char === ',' && !inQuotes) {
+                    result.push(current.trim());
+                    current = '';
+                } else {
+                    current += char;
+                }
+            }
+            result.push(current.trim());
+            return result;
+        }
+    </script>
+    <!-- script for filtering columns-->
+    <script type="text/javascript" src="/static/js/read-filter.js" th:src="@{/js/read-filter.js}"></script>
+    <!-- script for updating overlay (used for update button)-->
+    <script type="text/javascript" src="/static/js/read-overlay.js" th:src="@{/js/read-overlay.js}"></script>
+</th:block>
+
+</html>

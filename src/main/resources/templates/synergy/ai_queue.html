@@ -1,0 +1,434 @@
+<!DOCTYPE HTML>
+<html xmlns:layout="http://www.w3.org/1999/xhtml" xmlns:th="http://www.w3.org/1999/xhtml"
+    layout:decorate="~{layouts/base}" lang="en">
+
+<th:block layout:fragment="style" th:remove="tag">
+    <link rel="stylesheet" th:href="@{/assets/css/grading.css}">
+</th:block>
+
+<th:block layout:fragment="title" th:remove="tag">AI Grading Queue</th:block>
+
+<th:block layout:fragment="body" th:remove="tag">
+<div class="grading">
+    <h2>AI Grading Queue</h2>
+    <div class="g-sub" th:text="${isStaff} ? 'Every submission waiting for an AI grade. Times are estimates.'
+        : 'Your submissions waiting for an AI grade, and roughly how long until they are graded.'">
+    </div>
+
+    <div class="g-tabs" role="tablist" th:if="${isStaff}">
+        <button type="button" class="g-tab active" role="tab" data-tab="panelQueue" aria-selected="true">Queue</button>
+        <button type="button" class="g-tab" role="tab" data-tab="panelNight" aria-selected="false">Night grading</button>
+    </div>
+
+    <div id="panelQueue">
+    <div class="g-stats" id="queueStats"></div>
+    <div class="g-toolbar" th:if="${isStaff}">
+        <input type="text" class="g-search" id="submitterSearch" placeholder="Search by student name or username"
+            aria-label="Search queue by student name or username">
+        <button type="button" class="g-btn primary" id="runQueueNow">Run queue now</button>
+        <span class="g-sub" id="queueMsg"></span>
+    </div>
+
+    <div class="g-table-wrap">
+        <table class="g-table">
+            <thead>
+                <tr>
+                    <th>Position</th>
+                    <th>Assignment</th>
+                    <th th:if="${isStaff}">Submitted by</th>
+                    <th>Estimated wait</th>
+                    <th th:if="${isStaff}">Skip queue</th>
+                </tr>
+            </thead>
+            <tbody id="queueRows"><tr><td th:colspan="${isStaff} ? 5 : 3" ><div class="g-loading"><div class="g-progress busy"><span></span></div><div class="g-progress-label">Loading queue…</div></div></td></tr></tbody>
+        </table>
+    </div>
+    <div class="g-sub mt-2">The countdown is live; the list refreshes every 30 seconds. Estimates use the grader's recent speed and the AI key's rate limit.</div>
+    </div>
+
+    <div id="panelNight" hidden th:if="${isStaff}">
+        <div class="g-sub">At night, grading tries the school GPU model first. If it is unconfigured or unavailable, it uses
+            personal Gemini → personal Groq → system Gemini → system Groq. API fallback may use account quota or incur charges.</div>
+        <div class="g-stats mt-2" id="nightStats"></div>
+        <div class="g-panel">
+            <b>Last run</b>
+            <div class="g-sub" id="nightLastRun">Loading…</div>
+            <div class="g-toolbar mt-2">
+                <button type="button" class="g-btn primary" id="nightRunNow">Run night pass now</button>
+                <span class="g-sub" id="nightMsg"></span>
+            </div>
+        </div>
+
+        <form class="g-panel" id="nightForm" autocomplete="off">
+            <b>Settings</b> <span class="g-sub" id="nightReadOnly" hidden>(read-only: only admins can change these)</span>
+            <fieldset id="nightFields" class="mt-2" style="border:0;padding:0;margin:0">
+                <label class="d-block mb-2"><input type="checkbox" id="ngEnabled"> Night grading enabled</label>
+                <div class="g-two-col">
+                    <label>Window starts<br><input type="time" id="ngStart" class="g-input" required></label>
+                    <label>Window ends<br><input type="time" id="ngEnd" class="g-input" required></label>
+                </div>
+                <label class="d-block mt-2">Time zone<br><select id="ngZone" class="g-input"></select></label>
+
+                <hr>
+                <label class="d-block">Model server<br><select id="ngPreset" class="g-input"></select></label>
+                <label class="d-block mt-2">Server URL (OpenAI-compatible, ends in /v1)<br>
+                    <input type="text" id="ngUrl" class="g-input" style="width:100%" placeholder="http://gpu-box:11434/v1"></label>
+                <label class="d-block mt-2">API key (optional)<br>
+                    <input type="password" id="ngKey" class="g-input" style="width:100%" autocomplete="new-password"
+                        placeholder="Leave blank to keep the saved key"></label>
+                <div class="g-sub" id="ngKeyState"></div>
+                <label class="d-block"><input type="checkbox" id="ngClearKey"> Remove the saved key</label>
+                <div class="g-toolbar mt-2">
+                    <button type="button" class="g-btn" id="ngTest">Test connection</button>
+                    <span class="g-sub" id="ngTestMsg"></span>
+                </div>
+                <div class="g-two-col">
+                    <label>Primary model<br><select id="ngPrimary" class="g-input"></select></label>
+                    <label>Backup model (optional)<br><select id="ngBackup" class="g-input"></select></label>
+                </div>
+                <label class="d-block mt-2">Timeout per request (seconds)<br>
+                    <input type="number" id="ngTimeout" class="g-input" min="30" max="3600" step="1"></label>
+
+                <div class="g-toolbar mt-3">
+                    <button type="submit" class="g-btn primary" id="ngSave">Save</button>
+                    <button type="button" class="g-btn" id="ngTestPrompt">Send test prompt</button>
+                    <button type="button" class="g-btn" id="ngReset">Reset to defaults</button>
+                    <span class="g-sub" id="ngFormMsg"></span>
+                </div>
+            </fieldset>
+            <div class="g-sub mt-2" id="ngChanged"></div>
+        </form>
+    </div>
+</div>
+</th:block>
+
+<th:block layout:fragment="script" th:remove="tag">
+<script th:src="@{/js/grading/common.js}"></script>
+<script th:inline="javascript">
+(function () {
+    const isStaff = /*[[${isStaff}]]*/ false;
+    const { esc, api, formatEta } = window.Grading;
+    const cols = isStaff ? 5 : 3;
+    let lastEntries = [];
+    const msg = text => { const el = document.getElementById('queueMsg'); if (el) el.textContent = text; };
+    // Live countdown to the next timed run; resynced from the server on every load().
+    let nextRunAt = null;
+    let queueRunning = false;
+    let reloadQueued = false;
+
+    function countdownText() {
+        if (queueRunning) return 'Grading now';
+        if (nextRunAt == null) return '—';
+        const left = Math.max(0, Math.round((nextRunAt - Date.now()) / 1000));
+        if (left === 0) return 'Starting…';
+        const m = Math.floor(left / 60);
+        return `${m}:${String(left % 60).padStart(2, '0')}`;
+    }
+
+    function tick() {
+        const el = document.getElementById('nextRunCountdown');
+        if (el) el.textContent = countdownText();
+        // Once the timer runs out, refresh shortly after to show the run and the new timer.
+        // While a run is going, keep checking so the new timer appears when it finishes.
+        if ((queueRunning || (nextRunAt != null && Date.now() >= nextRunAt)) && !reloadQueued) {
+            reloadQueued = true;
+            setTimeout(() => { reloadQueued = false; load(); }, queueRunning ? 5000 : 3000);
+        }
+    }
+
+    function searchQuery() {
+        const input = document.getElementById('submitterSearch');
+        return input ? input.value.trim().toLowerCase() : '';
+    }
+
+    /** Matches the submitter's name or uid; for a group, also its name and any member's name/uid. */
+    function matches(e, query) {
+        if (!query) return true;
+        return [e.submitterName, e.submitterUid, ...(e.members || [])]
+            .some(text => text && text.toLowerCase().includes(query));
+    }
+
+    function submitterCell(e) {
+        if (e.members && e.members.length) {
+            return `${esc(e.submitterName || 'Group')}<div class="g-sub">${esc(e.members.join(', '))}</div>`;
+        }
+        const uid = e.submitterUid ? ` <span class="g-sub">(${esc(e.submitterUid)})</span>` : '';
+        return `${esc(e.submitterName || e.submitterUid || 'Unknown')}${uid}`;
+    }
+
+    function render() {
+        const rows = document.getElementById('queueRows');
+        const query = searchQuery();
+        const shown = lastEntries.filter(e => matches(e, query));
+        if (query) msg(`${shown.length} of ${lastEntries.length} queued submission(s) match.`);
+        rows.innerHTML = shown.length
+            ? shown.map(e => `<tr>
+                    <td>#${e.position}</td>
+                    <td>${esc(e.assignmentName || '(deleted assignment)')}</td>
+                    ${isStaff ? `<td>${submitterCell(e)}</td>` : ''}
+                    <td>${e.gradingNow ? 'Grading now…' : esc(formatEta(e.etaSeconds))}</td>
+                    ${isStaff ? `<td><button type="button" class="g-btn" data-grade-now="${e.submissionId}"
+                        ${e.gradingNow ? 'disabled' : ''}>Grade now</button></td>` : ''}
+                </tr>`).join('')
+            : `<tr><td colspan="${cols}" class="g-empty">${query ? 'No queued submissions from anyone matching that search.'
+                : isStaff ? 'The queue is empty.'
+                : 'Nothing of yours is waiting. Your submitted work has been graded.'}</td></tr>`;
+    }
+
+    async function load() {
+        const rows = document.getElementById('queueRows');
+        try {
+            const q = await api('/api/submissions/ai-queue');
+            queueRunning = q.running;
+            nextRunAt = Date.now() + q.nextRunInSeconds * 1000;
+            document.getElementById('queueStats').innerHTML = `
+                <div class="g-stat"><b>${q.queueLength}</b><span>in queue overall</span></div>
+                ${isStaff ? '' : `<div class="g-stat"><b>${q.entries.length}</b><span>yours</span></div>`}
+                <div class="g-stat"><b id="nextRunCountdown">${countdownText()}</b><span>until next grading run</span></div>`;
+            lastEntries = q.entries;
+            render();
+        } catch (e) {
+            rows.innerHTML = `<tr><td colspan="${cols}" class="g-empty">Could not load the queue: ${esc(e.message)}</td></tr>`;
+        }
+    }
+
+    if (isStaff) {
+        document.getElementById('submitterSearch').addEventListener('input', () => {
+            if (!searchQuery()) msg('');
+            render();
+        });
+        document.getElementById('queueRows').addEventListener('click', async ev => {
+            const btn = ev.target.closest('[data-grade-now]');
+            if (!btn) return;
+            btn.disabled = true;
+            btn.textContent = 'Grading…';
+            try {
+                await api(`/api/submissions/ai-queue/${btn.dataset.gradeNow}/grade-now`, { method: 'POST' });
+                msg(`Submission ${btn.dataset.gradeNow} graded.`);
+            } catch (e) {
+                msg(`Submission ${btn.dataset.gradeNow}: ${e.message}`);
+            }
+            load();
+        });
+        document.getElementById('runQueueNow').addEventListener('click', async ev => {
+            ev.target.disabled = true;
+            try {
+                await api('/api/submissions/ai-queue/run-now', { method: 'POST' });
+                msg('Grading run started.');
+            } catch (e) {
+                msg(e.message);
+            }
+            ev.target.disabled = false;
+            setTimeout(load, 1000);
+        });
+    }
+
+    load();
+    setInterval(load, 30000);
+    setInterval(tick, 1000);
+})();
+</script>
+<script th:if="${isStaff}">
+// Night grading tab: status, a manual run, and the admin settings for the house model.
+(function () {
+    const { esc, api } = window.Grading;
+    const $ = id => document.getElementById(id);
+    const ZONES = ['America/Los_Angeles', 'America/Denver', 'America/Phoenix', 'America/Chicago', 'America/New_York', 'UTC'];
+    let presets = [];
+    let canEdit = false;
+
+    document.querySelectorAll('.g-tab[data-tab]').forEach(tab => tab.addEventListener('click', () => {
+        document.querySelectorAll('.g-tab[data-tab]').forEach(other => {
+            const active = other === tab;
+            other.classList.toggle('active', active);
+            other.setAttribute('aria-selected', String(active));
+            $(other.dataset.tab).hidden = !active;
+        });
+        if (tab.dataset.tab === 'panelNight') loadNight();
+    }));
+
+    const when = iso => iso ? new Date(iso).toLocaleString() : '—';
+
+    async function loadStatus() {
+        try {
+            const s = await api('/api/night-grading/status');
+            const house = !s.houseConfigured ? 'None configured'
+                : s.houseAvailable ? esc(s.models.join(' → '))
+                : `Unreachable${s.houseDownUntil ? ', retry ' + esc(new Date(s.houseDownUntil).toLocaleTimeString()) : ''}`;
+            $('nightStats').innerHTML = `
+                <div class="g-stat"><b>${s.enabled ? (s.windowOpen ? 'Open now' : 'Closed') : 'Off'}</b>
+                    <span>${esc(s.windowStart)}–${esc(s.windowEnd)} ${esc(s.zone)}</span></div>
+                <div class="g-stat"><b>${house}</b><span>house model</span></div>
+                <div class="g-stat"><b>${s.waiting.queued + s.waiting.ungraded}</b><span>submissions waiting</span></div>
+                <div class="g-stat"><b>${s.waiting.rubrics}</b><span>rubrics missing</span></div>
+                <div class="g-stat"><b>${s.running ? 'Running' : 'Idle'}</b><span>night run</span></div>`;
+            const r = s.lastRun;
+            $('nightLastRun').textContent = !r ? 'No night run yet since the server started.'
+                : `${r.manual ? 'Manual' : 'Scheduled'} run started ${when(r.startedAt)}`
+                    + (r.endedAt ? `, ended ${when(r.endedAt)} (${r.endReason})` : ', still running')
+                    + `: ${r.graded} graded, ${r.failed} failed, ${r.notGradeable} not gradeable, ${r.rubrics} rubrics.`;
+        } catch (e) {
+            $('nightLastRun').textContent = 'Could not load night grading status: ' + e.message;
+        }
+    }
+
+    function setOptions(select, values, selected, blankLabel) {
+        const list = [...new Set(values.filter(Boolean).concat(selected ? [selected] : []))];
+        select.innerHTML = (blankLabel != null ? `<option value="">${esc(blankLabel)}</option>` : '')
+            + list.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+        select.value = selected || '';
+    }
+
+    function presetById(id) { return presets.find(p => p.id === id) || { urlEditable: true }; }
+
+    // Fills the model dropdowns from the server's model list, keeping the current choices.
+    let modelRequest = 0;
+    async function loadModels() {
+        const url = $('ngUrl').value.trim();
+        if (!canEdit || $('ngPreset').value === 'NONE' || !url) {
+            $('ngTestMsg').textContent = '';
+            return;
+        }
+        const request = ++modelRequest;
+        $('ngTestMsg').textContent = 'Loading models…';
+        try {
+            const r = await api('/api/night-grading/settings/test-connection',
+                json('POST', { url, apiKey: $('ngKey').value }));
+            if (request !== modelRequest) return; // A newer request (another server) replaced this one.
+            const primary = $('ngPrimary').value || r.models[0];
+            setOptions($('ngPrimary'), r.models, primary, '— choose —');
+            setOptions($('ngBackup'), r.models, $('ngBackup').value, 'None');
+            const missing = [primary, $('ngBackup').value].filter(m => m && !r.models.includes(m));
+            $('ngTestMsg').textContent = `Connected: ${r.models.length} model(s), ${r.elapsedMs} ms.`
+                + (missing.length ? ` Not on this server: ${missing.join(', ')}.` : '');
+        } catch (e) {
+            if (request !== modelRequest) return;
+            $('ngTestMsg').textContent = `Could not list models: ${e.message}`;
+        }
+    }
+
+    function applyPreset(fill) {
+        const preset = presetById($('ngPreset').value);
+        const none = $('ngPreset').value === 'NONE';
+        $('ngUrl').readOnly = !preset.urlEditable;
+        if (fill && preset.url) $('ngUrl').value = preset.url;
+        if (fill) {
+            // Models from the previous server don't apply to this one.
+            setOptions($('ngPrimary'), [preset.primaryModel], preset.primaryModel, '— choose —');
+            setOptions($('ngBackup'), [preset.backupModel], preset.backupModel, 'None');
+        }
+        ['ngUrl', 'ngKey', 'ngClearKey', 'ngTest', 'ngPrimary', 'ngBackup', 'ngTestPrompt']
+            .forEach(id => { $(id).disabled = none || !canEdit; });
+        if (canEdit) $('ngUrl').disabled = none;
+    }
+
+    function fillForm(body) {
+        const s = body.settings;
+        presets = body.presets;
+        canEdit = body.canEdit;
+        $('ngEnabled').checked = s.enabled;
+        $('ngStart').value = s.windowStart;
+        $('ngEnd').value = s.windowEnd;
+        setOptions($('ngZone'), ZONES, s.zone);
+        $('ngPreset').innerHTML = presets.map(p => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('');
+        $('ngPreset').value = s.preset;
+        $('ngUrl').value = s.baseUrl || '';
+        $('ngKey').value = '';
+        $('ngClearKey').checked = false;
+        $('ngKeyState').textContent = s.apiKeySet
+            ? `A key is set (${s.sources.api_key === 'saved' ? 'saved here' : 'from .env'}).` : 'No key set.';
+        if (!body.keyEncryptionAvailable) $('ngKeyState').textContent += ' Keys cannot be saved here until AI_KEY_ENCRYPTION_KEY is set.';
+        setOptions($('ngPrimary'), [], s.primaryModel, '— choose —');
+        setOptions($('ngBackup'), [], s.backupModel, 'None');
+        $('ngTimeout').value = s.timeoutSeconds;
+        $('nightFields').disabled = !canEdit;
+        $('nightReadOnly').hidden = canEdit;
+        $('ngChanged').textContent = s.updatedAt
+            ? `Last changed by ${s.updatedBy || 'unknown'} at ${when(s.updatedAt)}.` : 'Using the server (.env) defaults.';
+        applyPreset(false);
+        loadModels();
+    }
+
+    async function loadNight() {
+        loadStatus();
+        try {
+            fillForm(await api('/api/night-grading/settings'));
+        } catch (e) {
+            $('ngFormMsg').textContent = 'Could not load settings: ' + e.message;
+        }
+    }
+
+    const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body) });
+
+    $('ngPreset').addEventListener('change', () => { applyPreset(true); loadModels(); });
+    $('ngUrl').addEventListener('change', loadModels);
+    $('ngTest').addEventListener('click', loadModels);
+    // Choosing a model changes nothing until Save; say so, since a dropdown alone looks like it did nothing.
+    $('nightFields').addEventListener('change', ev => {
+        if (ev.target.id !== 'ngTest') $('ngFormMsg').textContent = 'Unsaved changes: click Save to apply them.';
+    });
+
+    $('nightForm').addEventListener('submit', async ev => {
+        ev.preventDefault();
+        $('ngFormMsg').textContent = 'Saving…';
+        try {
+            fillForm(await api('/api/night-grading/settings', json('PUT', {
+                enabled: $('ngEnabled').checked, windowStart: $('ngStart').value, windowEnd: $('ngEnd').value,
+                zone: $('ngZone').value, preset: $('ngPreset').value, baseUrl: $('ngUrl').value,
+                primaryModel: $('ngPrimary').value, backupModel: $('ngBackup').value,
+                timeoutSeconds: Number($('ngTimeout').value), apiKey: $('ngKey').value,
+                clearApiKey: $('ngClearKey').checked })));
+            $('ngFormMsg').textContent = 'Saved.';
+            loadStatus();
+        } catch (e) {
+            $('ngFormMsg').textContent = e.message;
+        }
+    });
+
+    $('ngTestPrompt').addEventListener('click', async ev => {
+        ev.target.disabled = true;
+        $('ngFormMsg').textContent = 'Asking the saved model (slow models can take minutes)…';
+        try {
+            const r = await api('/api/night-grading/settings/test-prompt', json('POST'));
+            $('ngFormMsg').textContent = `${r.model} answered in ${(r.elapsedMs / 1000).toFixed(1)} s${r.ok ? '' : ' (unexpected reply)'}.`;
+        } catch (e) {
+            $('ngFormMsg').textContent = e.message;
+        }
+        ev.target.disabled = false;
+        loadStatus();
+    });
+
+    $('ngReset').addEventListener('click', async () => {
+        if (!confirm('Reset night grading settings to the server defaults? A saved API key is removed too.')) return;
+        try {
+            fillForm(await api('/api/night-grading/settings', { method: 'DELETE' }));
+            $('ngFormMsg').textContent = 'Reset to defaults.';
+            loadStatus();
+        } catch (e) {
+            $('ngFormMsg').textContent = e.message;
+        }
+    });
+
+    $('nightRunNow').addEventListener('click', async ev => {
+        ev.target.disabled = true;
+        const text = {
+            started: 'Night run started.',
+            busy: 'A grading run is already going.',
+        };
+        try {
+            const r = await api('/api/night-grading/run-now', { method: 'POST' });
+            const waiting = r.waiting ? ` Waiting: ${r.waiting.queued + r.waiting.ungraded} submission(s), ${r.waiting.rubrics} rubric(s).` : '';
+            $('nightMsg').textContent = (text[r.status] || r.status) + waiting;
+        } catch (e) {
+            $('nightMsg').textContent = e.body && text[e.body.status] ? text[e.body.status] : e.message;
+        }
+        ev.target.disabled = false;
+        setTimeout(loadStatus, 1500);
+    });
+
+    setInterval(() => { if (!$('panelNight').hidden) loadStatus(); }, 30000);
+})();
+</script>
+</th:block>
+</html>

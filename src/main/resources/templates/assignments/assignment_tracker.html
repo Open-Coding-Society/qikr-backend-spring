@@ -1,0 +1,252 @@
+<!DOCTYPE HTML>
+<html xmlns:layout="http://www.w3.org/1999/xhtml" xmlns:th="http://www.w3.org/1999/xhtml"
+    layout:decorate="~{layouts/base}" lang="en">
+
+<th:block layout:fragment="style" th:remove="tag">
+    <link rel="stylesheet" th:href="@{/assets/css/grading.css}">
+</th:block>
+
+<th:block layout:fragment="title" th:remove="tag">Assignment Tracker</th:block>
+
+<th:block layout:fragment="body" th:remove="tag">
+<div class="grading">
+    <h2>Assignment Tracker</h2>
+    <div class="g-sub">Assignments are created automatically from the frontend. Use the test tools to try the flow or check an assignment for problems.</div>
+
+    <div class="g-toolbar">
+        <input type="text" class="g-search" id="assignmentSearch" placeholder="Search assignments by name" aria-label="Search assignments by name">
+        <div class="g-drop" id="filterDrop">
+            <button class="g-btn" type="button" id="filterToggle" aria-expanded="false">Filters <span id="filterCount"></span> &#9662;</button>
+            <div class="g-drop-panel" id="filterPanel">
+                <h6>Submission type</h6>
+                <div id="typeFilters"></div>
+                <h6>Due date</h6>
+                <input type="date" id="dueFilter" aria-label="Due on">
+                <h6>AI rubric</h6>
+                <label><input type="checkbox" id="rubricFilter"> Only rubrics not AI-generated yet</label>
+                <h6>Points</h6>
+                <div class="d-flex gap-2 align-items-center">
+                    <input type="number" id="pointsMin" placeholder="Min" style="width:90px" min="0" step="any" aria-label="Minimum points">
+                    <span>to</span>
+                    <input type="number" id="pointsMax" placeholder="Max" style="width:90px" min="0" step="any" aria-label="Maximum points">
+                </div>
+                <button class="g-btn mt-3" type="button" id="clearFilters">Clear filters</button>
+            </div>
+        </div>
+        <button class="g-btn" type="button" id="openTestTools">Test tools</button>
+        <button class="g-btn" type="button" id="exportAll">Export all</button>
+        <span class="g-sub mb-0" id="assignmentCount"></span>
+    </div>
+
+    <div class="g-table-wrap">
+        <table class="g-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Due</th>
+                    <th>Points</th>
+                    <th>Submissions</th>
+                    <th>Rubric</th>
+                </tr>
+            </thead>
+            <tbody id="assignmentRows"><tr><td colspan="6"><div class="g-loading"><div class="g-progress busy"><span></span></div><div class="g-progress-label">Loading assignments…</div></div></td></tr></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Assignment window -->
+<div class="g-modal" id="assignmentModal" role="dialog" aria-modal="true" aria-labelledby="amTitle">
+    <div class="g-modal-box">
+        <div class="g-modal-head">
+            <div>
+                <h3 id="amTitle">Assignment</h3>
+                <div class="g-sub mb-0" id="amSubtitle"></div>
+            </div>
+            <button class="g-btn" type="button" data-close aria-label="Close">&times;</button>
+        </div>
+
+        <div class="g-stats" id="amStats"></div>
+        <div class="g-two-col mb-2">
+            <table class="g-details"><tbody id="amDetails"></tbody></table>
+            <div>
+                <div class="g-sub mb-1">AI rubric <span id="amRubricBadge"></span></div>
+                <pre class="g-panel g-scroll" id="amRubric"></pre>
+            </div>
+        </div>
+
+        <div class="g-tabs" role="tablist">
+            <button class="g-tab" type="button" data-tab="submissions">Submissions</button>
+            <button class="g-tab" type="button" data-tab="edit">Edit assignment</button>
+            <button class="g-tab" type="button" data-tab="rubric">Edit AI rubric</button>
+            <button class="g-tab" type="button" data-tab="more">More &#9662;</button>
+        </div>
+
+        <!-- Submissions -->
+        <section data-panel="submissions">
+            <div id="subList">
+                <div class="g-toolbar">
+                    <input type="text" class="g-search" id="subSearch" placeholder="Search by submitter" aria-label="Search submissions by submitter">
+                    <button class="g-btn" type="button" id="exportSubs">Export CSV</button>
+                </div>
+                <div class="g-table-wrap">
+                    <table class="g-table">
+                        <thead><tr><th>Submitter</th><th>Grade</th><th>Status</th><th>Actions</th></tr></thead>
+                        <tbody id="subRows"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div id="subDetail" style="display:none">
+                <button class="g-btn mb-2" type="button" id="subBack">&larr; Back to submissions</button>
+                <div id="subDetailBody"></div>
+            </div>
+        </section>
+
+        <!-- Edit assignment -->
+        <section data-panel="edit">
+            <div class="g-sub" id="editClosedNote" style="display:none">This assignment is closed, so its details are locked: points and type decide the final grades.</div>
+            <form id="editForm" class="g-two-col">
+                <label>Name<br><input type="text" id="editName" class="w-100" required></label>
+                <label>Category (type)<br><input type="text" id="editType" class="w-100" required></label>
+                <label>Points<br><input type="number" id="editPoints" class="w-100" min="0" step="any" required></label>
+                <label>Due date<br><input type="date" id="editDue" class="w-100" required></label>
+                <label>Submission type<br><select id="editSubmissionType" class="w-100"></select></label>
+                <label>Content URL (lesson page path)<br><input type="text" id="editContentUrl" class="w-100" placeholder="csa/lesson-page"></label>
+                <label style="grid-column:1/-1">Description<br><textarea id="editDescription" rows="3"></textarea></label>
+                <div style="grid-column:1/-1">
+                    <button class="g-btn primary" type="submit">Save changes</button>
+                    <span class="g-sub ms-2" id="editStatus"></span>
+                </div>
+            </form>
+        </section>
+
+        <!-- Edit AI rubric -->
+        <section data-panel="rubric">
+            <textarea id="rubricText" rows="12" aria-label="AI rubric"></textarea>
+            <div class="mt-2 d-flex flex-wrap gap-2 align-items-center">
+                <button class="g-btn primary" type="button" id="saveRubric">Save rubric</button>
+                <button class="g-btn" type="button" id="regenRubric">Regenerate with AI</button>
+                <span class="g-sub" id="rubricStatus"></span>
+            </div>
+            <div class="g-sub mt-2" id="rubricClosedNote" style="display:none">Closed: grades are final, so the rubric no longer affects anything.</div>
+            <div class="g-sub mt-2">The AI cap is 93% for exceptional work beyond all requirements. Strong work earns 90% when every core requirement and all or nearly all remaining criteria are met, allowing minor gaps. A usable rubric has at least two "Score N" tiers, with its top tier at 93% of the points (rounded to two decimals). Anything else is regenerated by the AI.</div>
+        </section>
+
+        <!-- More actions -->
+        <section data-panel="more">
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <button class="g-btn" type="button" data-more="checks">Run checks</button>
+                <button class="g-btn" type="button" data-more="graders">Assign graders</button>
+                <button class="g-btn" type="button" id="randomizeGraders">Randomize peer graders</button>
+                <button class="g-btn" type="button" data-more="frontmatter">Frontmatter</button>
+                <button class="g-btn" type="button" id="exportAssignment">Export assignment</button>
+                <button class="g-btn primary" type="button" id="closeAssignment">Close &amp; finalize grades</button>
+                <button class="g-btn danger" type="button" id="deleteAssignment">Delete assignment</button>
+            </div>
+            <div class="g-sub mb-3" id="closeStatus"></div>
+            <div id="moreChecks" data-more-panel="checks"></div>
+            <div data-more-panel="graders" style="display:none">
+                <input type="text" id="graderSearch" class="w-100" placeholder="Search students to add as graders" autocomplete="off">
+                <div id="graderResults" class="mt-2"></div>
+                <div class="g-sub mt-2 mb-1">Assigned graders</div>
+                <div id="graderList"></div>
+                <button class="g-btn primary mt-2" type="button" id="saveGraders">Save graders</button>
+            </div>
+            <div data-more-panel="frontmatter" style="display:none">
+                <textarea id="frontmatterText" rows="10" readonly aria-label="Frontmatter"></textarea>
+                <button class="g-btn mt-2" type="button" id="copyFrontmatter">Copy</button>
+            </div>
+        </section>
+    </div>
+</div>
+
+<!-- Teacher review after close: reason, evidence, decision -->
+<div class="g-modal" id="reviewModal" role="dialog" aria-modal="true" aria-labelledby="reviewTitle">
+    <div class="g-modal-box" style="width:min(760px,100%)">
+        <div class="g-modal-head">
+            <div>
+                <h3 id="reviewTitle">Teacher review</h3>
+                <div class="g-sub mb-0" id="reviewSubtitle"></div>
+            </div>
+            <button class="g-btn" type="button" data-close aria-label="Close">&times;</button>
+        </div>
+        <div class="g-sub mb-2">The grade is final. It changes only if you approve an adjustment here, with a rationale; every step is recorded.</div>
+
+        <!-- 1. Open a review -->
+        <form id="reviewOpenForm" class="g-panel">
+            <b>Open a review</b>
+            <label class="d-block mt-2">Reason<br>
+                <select id="reviewReason" class="w-100" required></select>
+            </label>
+            <label class="d-block mt-2">Evidence and policy context<br>
+                <textarea id="reviewOpenEvidence" rows="3" placeholder="What prompted the review, and anything relevant"></textarea>
+            </label>
+            <button class="g-btn primary mt-2" type="submit">Open review</button>
+        </form>
+
+        <!-- 2. Collect evidence, 3. decide -->
+        <div id="reviewOpen" style="display:none">
+            <div class="g-panel">
+                <b>Evidence</b> <span class="g-sub" id="reviewOpenedBy"></span>
+                <textarea id="reviewEvidence" rows="4" class="mt-2" aria-label="Evidence notes"></textarea>
+                <div class="mt-2 d-flex flex-wrap gap-2">
+                    <button class="g-btn" type="button" id="reviewSaveEvidence">Save notes</button>
+                    <button class="g-btn" type="button" id="reviewAiEvaluate">AI re-evaluation</button>
+                    <button class="g-btn" type="button" id="reviewSimilarity">Find identical submissions</button>
+                </div>
+                <div id="reviewEvidenceDetail" class="mt-2"></div>
+            </div>
+            <form id="reviewDecisionForm" class="g-panel">
+                <b>Decision</b>
+                <div class="mt-2 d-flex flex-wrap gap-3">
+                    <label><input type="radio" name="reviewDecision" value="NO_CHANGE" checked> No change: preserve the current grade</label>
+                    <label><input type="radio" name="reviewDecision" value="ADJUST"> Approve a grade adjustment</label>
+                </div>
+                <div class="g-two-col mt-2" id="reviewAdjustFields" style="display:none">
+                    <label>Corrected grade<br><input type="number" id="reviewGrade" class="w-100" min="0" step="0.01"></label>
+                    <label>Feedback for the student<br><input type="text" id="reviewFeedback" class="w-100"></label>
+                </div>
+                <label class="d-block mt-2">Rationale (required)<br>
+                    <textarea id="reviewRationale" rows="3" required></textarea>
+                </label>
+                <button class="g-btn primary mt-2" type="submit">Record decision</button>
+            </form>
+        </div>
+
+        <div class="g-sub mt-3 mb-1">Earlier reviews</div>
+        <div id="reviewHistory"></div>
+    </div>
+</div>
+
+<!-- Test tools -->
+<div class="g-modal" id="testModal" role="dialog" aria-modal="true" aria-labelledby="testTitle">
+    <div class="g-modal-box" style="width:min(640px,100%)">
+        <div class="g-modal-head">
+            <h3 id="testTitle">Test tools</h3>
+            <button class="g-btn" type="button" data-close aria-label="Close">&times;</button>
+        </div>
+        <div class="g-panel">
+            <b>Create a test assignment</b>
+            <div class="g-sub">Makes a "[TEST]" assignment with valid values: text submissions, 1 point, due in a week, CSA. Delete it when you're done.</div>
+            <button class="g-btn primary" type="button" id="createTest">Create test assignment</button>
+            <span class="g-sub ms-2" id="createTestStatus"></span>
+        </div>
+        <div class="g-panel">
+            <b>Check an assignment</b>
+            <div class="g-sub">Finds missing or invalid values that stop submissions or AI grading from working.</div>
+            <div class="d-flex gap-2 flex-wrap">
+                <select id="checkSelect" class="flex-grow-1" aria-label="Assignment to check"></select>
+                <button class="g-btn" type="button" id="runCheck">Run checks</button>
+                <button class="g-btn" type="button" id="runAllChecks">Check all</button>
+            </div>
+            <div id="checkResults" class="mt-2"></div>
+        </div>
+    </div>
+</div>
+</th:block>
+
+<th:block layout:fragment="script" th:remove="tag">
+<script th:src="@{/js/grading/common.js}"></script>
+<script th:src="@{/js/grading/tracker.js}"></script>
+</th:block>
+</html>
