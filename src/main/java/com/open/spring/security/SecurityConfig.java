@@ -192,6 +192,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/assignment_gradingsystem/**").hasAnyAuthority("ROLE_TEACHER", "ROLE_ADMIN")
                         .requestMatchers("/api/grades/**").hasAnyAuthority("ROLE_USER", "ROLE_ADMIN", "ROLE_TEACHER", "ROLE_STUDENT")
                         .requestMatchers("/api/progress/**").hasAnyAuthority("ROLE_TEACHER", "ROLE_ADMIN")
+                        // the admin page's calendar routes (shared entries): Admins only, ahead of the rest of /api/calendar/**
+                        .requestMatchers("/api/calendar/admin/**").hasAuthority("ROLE_ADMIN")
                         .requestMatchers("/api/calendar/**").hasAnyAuthority("ROLE_USER", "ROLE_ADMIN", "ROLE_TEACHER", "ROLE_STUDENT")
                         // Chat APIs - require authentication
                         .requestMatchers("/api/chat/**").hasAnyAuthority("ROLE_USER", "ROLE_ADMIN", "ROLE_TEACHER", "ROLE_STUDENT")
