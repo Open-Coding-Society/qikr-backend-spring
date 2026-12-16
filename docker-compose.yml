@@ -1,6 +1,6 @@
 services:
   web:
-    image: java_springv1
+    image: qikr_spring
     env_file:
       - .env
     build: .
@@ -12,7 +12,7 @@ services:
     restart: unless-stopped
 
   code_runner:
-    image: spring_runner
+    image: qikr_spring_runner
     build: ./runner
     expose:
       - "8592"
