@@ -56,6 +56,7 @@
     "/api/assignment_gradingsystem": { "GET": "staff", "POST": "staff", "PUT": "staff", "DELETE": "staff" },
     "/api/assignments/auto-create": { "POST": "member_or_sync" },
     "/api/assignments/{}/similarity": { "GET": "staff", "POST": "staff" },
+    "/api/calendar/admin": { "POST": "admin", "PUT": "admin", "DELETE": "admin" },
     "/api/certificates/create": { "POST": "staff" },
     "/api/certificates/update/{}": { "PUT": "staff" },
     "/api/certificates/{}": { "DELETE": "staff" },
