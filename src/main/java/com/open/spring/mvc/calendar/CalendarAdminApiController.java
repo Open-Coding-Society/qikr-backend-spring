@@ -6,6 +6,7 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,6 +24,10 @@ import com.open.spring.mvc.calendar.CalendarEventApiRestController.EventView;
  * The admin page's calendar API: an Admin adds, edits and deletes shared entries (the ones every
  * signed-in account sees, individual ""). SecurityConfig lets only ROLE_ADMIN reach /api/calendar/admin/**.
  * Personal entries and breaks are left to the calendar page's own routes.
+ *
+ * <p>Like PersonViewController's capstone decisions, each route needs JSON and the X-Origin header the site
+ * always sends: that forces a CORS preflight, so a cross-site form cannot reach them (this chain has CSRF
+ * disabled and the cookie can be SameSite=None).
  */
 @RestController
 @RequestMapping("/api/calendar/admin")
@@ -34,7 +39,7 @@ public class CalendarAdminApiController {
     private CalendarEventService calendarEventService;
 
     /** POST /api/calendar/admin/events {title, date, description, period}: a new shared entry. */
-    @PostMapping("/events")
+    @PostMapping(value = "/events", consumes = MediaType.APPLICATION_JSON_VALUE, headers = "X-Origin=client")
     public ResponseEntity<Object> addEntry(@RequestBody EventRequest request) {
         String problem = missing(request.title(), "title", request.date(), "date");
         if (problem == null) {
@@ -57,7 +62,7 @@ public class CalendarAdminApiController {
     }
 
     /** PUT /api/calendar/admin/events/{id} {newTitle, description, date, period}: change a shared entry. */
-    @PutMapping("/events/{id}")
+    @PutMapping(value = "/events/{id}", consumes = MediaType.APPLICATION_JSON_VALUE, headers = "X-Origin=client")
     public ResponseEntity<Object> editEntry(@PathVariable int id, @RequestBody EditRequest request) {
         CalendarEventEntity entry = shared(id);
         if (entry == null) {
@@ -84,7 +89,7 @@ public class CalendarAdminApiController {
     }
 
     /** DELETE /api/calendar/admin/events/{id}: remove a shared entry. */
-    @DeleteMapping("/events/{id}")
+    @DeleteMapping(value = "/events/{id}", headers = "X-Origin=client")
     public ResponseEntity<Object> deleteEntry(@PathVariable int id) {
         if (shared(id) == null) {
             return problem(HttpStatus.NOT_FOUND, "No shared entry has this id.");

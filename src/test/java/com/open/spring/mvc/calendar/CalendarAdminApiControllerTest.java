@@ -65,7 +65,7 @@ public class CalendarAdminApiControllerTest {
         when(calendarEventService.getEventsByDate(DAY)).thenReturn(List.of());
         when(calendarEventService.saveEvent(any())).thenAnswer(call -> call.getArgument(0));
 
-        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON).header("X-Origin", "client")
                 .content("{\"title\":\" Demo day \",\"date\":\"2026-12-18\",\"description\":\"Bring a laptop\",\"period\":\"CSP\",\"individual\":\"toby\",\"type\":\"appointment\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Demo day"))
@@ -79,14 +79,14 @@ public class CalendarAdminApiControllerTest {
 
     @Test
     public void addingRefusesAMissingTitleABadDateOrALongTitle() throws Exception {
-        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON).header("X-Origin", "client")
                 .content("{\"date\":\"2026-12-18\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("title is required."));
-        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON).header("X-Origin", "client")
                 .content("{\"title\":\"Demo\",\"date\":\"18/12/2026\"}"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON).header("X-Origin", "client")
                 .content("{\"title\":\"" + "x".repeat(256) + "\",\"date\":\"2026-12-18\"}"))
                 .andExpect(status().isBadRequest());
         verify(calendarEventService, never()).saveEvent(any());
@@ -96,7 +96,7 @@ public class CalendarAdminApiControllerTest {
     public void addingRefusesASharedEntryWithTheSameTitleAndDate() throws Exception {
         when(calendarEventService.getEventsByDate(DAY)).thenReturn(List.of(entry(3, "Demo Day", "")));
 
-        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON).header("X-Origin", "client")
                 .content("{\"title\":\"demo day\",\"date\":\"2026-12-18\"}"))
                 .andExpect(status().isConflict());
         verify(calendarEventService, never()).saveEvent(any());
@@ -107,7 +107,7 @@ public class CalendarAdminApiControllerTest {
         when(calendarEventService.getEventsByDate(DAY)).thenReturn(List.of(entry(3, "Demo day", "hop")));
         when(calendarEventService.saveEvent(any())).thenAnswer(call -> call.getArgument(0));
 
-        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON).header("X-Origin", "client")
                 .content("{\"title\":\"Demo day\",\"date\":\"2026-12-18\"}"))
                 .andExpect(status().isOk());
     }
@@ -118,7 +118,7 @@ public class CalendarAdminApiControllerTest {
         when(calendarEventService.getEventById(7)).thenReturn(shared);
         when(calendarEventService.getEventsByDate(DAY)).thenReturn(List.of(shared));
 
-        mvc.perform(put("/api/calendar/admin/events/7").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(put("/api/calendar/admin/events/7").contentType(MediaType.APPLICATION_JSON).header("X-Origin", "client")
                 .content("{\"newTitle\":\"Demo day\",\"date\":\"2026-12-18\",\"description\":\"Moved\",\"period\":\"CSA\",\"individual\":\"toby\"}"))
                 .andExpect(status().isOk());
 
@@ -134,10 +134,10 @@ public class CalendarAdminApiControllerTest {
         when(calendarEventService.getEventById(9)).thenReturn(breakDay);
 
         for (int id : new int[] {8, 9, 404}) {
-            mvc.perform(put("/api/calendar/admin/events/" + id).contentType(MediaType.APPLICATION_JSON)
+            mvc.perform(put("/api/calendar/admin/events/" + id).contentType(MediaType.APPLICATION_JSON).header("X-Origin", "client")
                     .content("{\"newTitle\":\"x\",\"date\":\"2026-12-18\"}"))
                     .andExpect(status().isNotFound());
-            mvc.perform(delete("/api/calendar/admin/events/" + id))
+            mvc.perform(delete("/api/calendar/admin/events/" + id).header("X-Origin", "client"))
                     .andExpect(status().isNotFound());
         }
         verify(calendarEventService, never()).updateEventById(anyInt(), anyString(), anyString(), any(), anyString(),
@@ -151,16 +151,34 @@ public class CalendarAdminApiControllerTest {
         when(calendarEventService.getEventById(7)).thenReturn(shared);
         when(calendarEventService.getEventsByDate(DAY)).thenReturn(List.of(shared, entry(8, "Showcase", "")));
 
-        mvc.perform(put("/api/calendar/admin/events/7").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(put("/api/calendar/admin/events/7").contentType(MediaType.APPLICATION_JSON).header("X-Origin", "client")
                 .content("{\"newTitle\":\"Showcase\",\"date\":\"2026-12-18\"}"))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    public void aRequestWithoutJsonOrTheSiteHeaderNeverReachesTheService() throws Exception {
+        // a cross-site form can send neither: it would be form-encoded and carry no X-Origin header
+        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .header("X-Origin", "client").param("title", "Demo").param("date", "2026-12-18"))
+                .andExpect(status().isUnsupportedMediaType());
+        mvc.perform(post("/api/calendar/admin/events").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"Demo\",\"date\":\"2026-12-18\"}"))
+                .andExpect(status().is4xxClientError());
+        mvc.perform(put("/api/calendar/admin/events/7").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"newTitle\":\"Demo\",\"date\":\"2026-12-18\"}"))
+                .andExpect(status().is4xxClientError());
+        mvc.perform(delete("/api/calendar/admin/events/7")).andExpect(status().is4xxClientError());
+        verify(calendarEventService, never()).saveEvent(any());
+        verify(calendarEventService, never()).getEventById(anyInt());
+        verify(calendarEventService, never()).deleteEventById(anyInt());
     }
 
     @Test
     public void deletingRemovesASharedEntry() throws Exception {
         when(calendarEventService.getEventById(7)).thenReturn(entry(7, "Demo day", ""));
 
-        mvc.perform(delete("/api/calendar/admin/events/7")).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/calendar/admin/events/7").header("X-Origin", "client")).andExpect(status().isNoContent());
         verify(calendarEventService).deleteEventById(7);
     }
 }
