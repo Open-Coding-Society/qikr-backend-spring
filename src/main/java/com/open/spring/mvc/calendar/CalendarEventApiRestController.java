@@ -68,6 +68,18 @@ public class CalendarEventApiRestController {
     }
 
     /**
+     * DTO for a main event on the public calendar: only the fields anyone may see, signed in or not. It has no
+     * individual, classPeriod or groupName, which belong to personal items and appointments.
+     */
+    public record PublicEventView(Long id, LocalDate date, String title, String description, String type, String period,
+                                  @JsonProperty("break") boolean breakDay, String name) {
+        static PublicEventView from(CalendarEventEntity e) {
+            return new PublicEventView(e.getId(), e.getDate(), e.getTitle(), e.getDescription(), e.getType(), e.getPeriod(),
+                    e.isBreak(), e.getName());
+        }
+    }
+
+    /**
      * DTO for bulk event creation request
      */
     public record BulkEventsRequest(List<EventRequest> events) {}
@@ -165,7 +177,6 @@ public class CalendarEventApiRestController {
     @PostMapping("/add_bulk")
     public void addBulkEvents(@RequestBody List<EventRequest> events,
                               @AuthenticationPrincipal UserDetails userDetails) {
-        String currentIndividual = resolveIndividual(userDetails);
         for (EventRequest item : events) {
             String dateStr = item.date();
             String title = item.title();
@@ -174,7 +185,14 @@ public class CalendarEventApiRestController {
             String period = item.period();
             String classPeriod = orDefault(item.classPeriod(), "");
             String groupName = orDefault(item.groupName(), "");
-            String individual = orDefault(item.individual(), currentIndividual != null ? currentIndividual : "");
+            // add_bulk is also the backup restore (ImportsController): an Admin keeps each item's owner from the
+            // backup; everyone else writes only their own items
+            String individual = isAdmin(userDetails) && item.individual() != null
+                    ? item.individual().trim()
+                    : writableIndividual(userDetails, item.individual());
+            if (individual == null) {
+                return; // nobody is signed in
+            }
 
             LocalDate date = LocalDate.parse(dateStr);
             CalendarEventEntity event = new CalendarEventEntity(date, title, description, type, period, classPeriod, groupName, individual);
@@ -186,7 +204,6 @@ public class CalendarEventApiRestController {
     public ResponseEntity<Object> addEvent(@RequestBody EventRequest request,
                                            @AuthenticationPrincipal UserDetails userDetails) {
         Map<String, String> errorResponse = new HashMap<>();
-        String currentIndividual = resolveIndividual(userDetails);
         try {
             String title = request.title();
             String dateStr = request.date();
@@ -213,7 +230,11 @@ public class CalendarEventApiRestController {
             String period = request.period(); // Might be null
             String classPeriod = orDefault(request.classPeriod(), "");
             String groupName = orDefault(request.groupName(), "");
-            String individual = orDefault(request.individual(), currentIndividual != null ? currentIndividual : "");
+            String individual = writableIndividual(userDetails, request.individual());
+            if (individual == null) {
+                errorResponse.put("message", "Sign in to add calendar items.");
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(errorResponse);
+            }
 
             // Validation for appointments
             if ("appointment".equals(type)) {
@@ -308,6 +329,10 @@ public class CalendarEventApiRestController {
                 errorResponse.put("message", "Event with the given id not found.");
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(errorResponse);
             }
+            if (!canChange(userDetails, existingEvent)) {
+                errorResponse.put("message", CANNOT_CHANGE);
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(errorResponse);
+            }
 
             // Fields the request leaves out keep their current values. The calendar page
             // doesn't send classPeriod, so an edit there used to erase an appointment's period
@@ -315,7 +340,7 @@ public class CalendarEventApiRestController {
             String type = orDefault(request.type(), existingEvent.getType());
             String classPeriod = orDefault(request.classPeriod(), existingEvent.getClassPeriod());
             String groupName = orDefault(request.groupName(), existingEvent.getGroupName());
-            String individual = orDefault(request.individual(), existingEvent.getIndividual());
+            String individual = existingEvent.getIndividual(); // whose item it is never changes here
 
             // Validation for appointments
             if ("appointment".equals(type)) {
@@ -435,9 +460,12 @@ public class CalendarEventApiRestController {
     
     @DeleteMapping("/delete/{id}")
     @CrossOrigin(origins = {"http://127.0.0.1:4500","https://pages.opencodingsociety.com/"}, allowCredentials = "true")
-    public ResponseEntity<String> deleteEvent(@PathVariable int id) {
-        System.out.println("Attempting to delete event...");
+    public ResponseEntity<String> deleteEvent(@PathVariable int id, @AuthenticationPrincipal UserDetails userDetails) {
         try {
+            CalendarEventEntity existing = calendarEventService.getEventById(id);
+            if (existing != null && !canChange(userDetails, existing)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(CANNOT_CHANGE);
+            }
             boolean deleted = calendarEventService.deleteEventById(id);
             if (!deleted) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Event with the given id not found.");
@@ -485,6 +513,84 @@ public class CalendarEventApiRestController {
         return value != null ? value : fallback;
     }
 
+    /**
+     * GET /api/calendar/public/events
+     * The main calendar, for anyone, signed in or not (SecurityConfig permits it): the shared entries and breaks that
+     * Admins manage, with only their public fields. Personal items and appointments are never in it.
+     */
+    @GetMapping("/public/events")
+    public List<PublicEventView> getPublicEvents() {
+        return calendarEventService.getAllEvents().stream()
+                .filter(CalendarEventApiRestController::isMainEvent)
+                .map(PublicEventView::from)
+                .toList();
+    }
+
+    /**
+     * GET /api/calendar/personal/events
+     * The signed-in account's own items only (its individual), never anyone else's or the main events.
+     */
+    @GetMapping("/personal/events")
+    public ResponseEntity<List<EventView>> getPersonalEvents(@AuthenticationPrincipal UserDetails userDetails) {
+        String me = resolveIndividual(userDetails);
+        if (me == null || me.isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(EventView.from(calendarEventService.getAllEvents().stream()
+                .filter(event -> me.equalsIgnoreCase(trimmed(event.getIndividual())))
+                .toList()));
+    }
+
+    private static final String CANNOT_CHANGE =
+            "You can change only your own calendar items. Main events are changed by Admins.";
+
+    /** A main event: shared (no individual) and not an appointment. Breaks are main events too. */
+    static boolean isMainEvent(CalendarEventEntity event) {
+        return trimmed(event.getIndividual()).isEmpty() && !"appointment".equalsIgnoreCase(trimmed(event.getType()));
+    }
+
+    private static boolean isAdmin(UserDetails userDetails) {
+        return userDetails != null && userDetails.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+    }
+
+    /** Main (shared) entries are an Admin's to change; a personal item only its owner's, Admin or not. */
+    private boolean canChange(UserDetails userDetails, CalendarEventEntity event) {
+        String owner = trimmed(event.getIndividual());
+        if (owner.isEmpty()) {
+            return isAdmin(userDetails);
+        }
+        String me = resolveIndividual(userDetails);
+        return me != null && owner.equalsIgnoreCase(me);
+    }
+
+    /**
+     * Whose item a new entry is: always the signed-in account's own, except that an Admin who asks for a shared
+     * entry (individual "") makes a main event. Nobody writes into another person's calendar.
+     */
+    private String writableIndividual(UserDetails userDetails, String requested) {
+        if (isAdmin(userDetails) && requested != null && requested.isBlank()) {
+            return "";
+        }
+        String me = resolveIndividual(userDetails);
+        return me == null || me.isBlank() ? null : me; // null: nobody is signed in, so nothing is written
+    }
+
+    /** Deletes the entries with this title that the caller may change; true if any went. */
+    private boolean deleteChangeableByTitle(String title, UserDetails userDetails) {
+        boolean deleted = false;
+        for (CalendarEventEntity event : calendarEventService.getAllEvents()) {
+            if (title.equals(event.getTitle()) && !event.isBreak() && canChange(userDetails, event)) {
+                deleted |= calendarEventService.deleteEventById(event.getId().intValue());
+            }
+        }
+        return deleted;
+    }
+
+    private static String trimmed(String value) {
+        return value == null ? "" : value.trim();
+    }
+
     private String resolveIndividual(UserDetails userDetails) {
         return userDetails != null ? userDetails.getUsername() : null;
     }
@@ -514,7 +620,8 @@ public class CalendarEventApiRestController {
      * Accepts { titles: ["...", "..."] }
      */
     @DeleteMapping("/delete_events")
-    public ResponseEntity<BulkDeleteResponse> deleteEvents(@RequestBody BulkDeleteRequest request) {
+    public ResponseEntity<BulkDeleteResponse> deleteEvents(@RequestBody BulkDeleteRequest request,
+                                                           @AuthenticationPrincipal UserDetails userDetails) {
         List<String> errors = new ArrayList<>();
         int deletedCount = 0, notFound = 0;
 
@@ -530,7 +637,7 @@ public class CalendarEventApiRestController {
                     continue;
                 }
 
-                boolean deleted = calendarEventService.deleteEventByTitle(title.trim());
+                boolean deleted = deleteChangeableByTitle(title.trim(), userDetails);
                 if (deleted) {
                     deletedCount++;
                 } else {
@@ -550,7 +657,8 @@ public class CalendarEventApiRestController {
      * Accepts { title: "..." }
      */
     @DeleteMapping("/delete_event")
-    public ResponseEntity<Map<String, Object>> deleteEventByTitle(@RequestBody DeleteByTitleRequest request) {
+    public ResponseEntity<Map<String, Object>> deleteEventByTitle(@RequestBody DeleteByTitleRequest request,
+                                                                  @AuthenticationPrincipal UserDetails userDetails) {
         Map<String, Object> response = new HashMap<>();
 
         if (request.title() == null || request.title().trim().isEmpty()) {
@@ -560,7 +668,7 @@ public class CalendarEventApiRestController {
         }
 
         try {
-            boolean deleted = calendarEventService.deleteEventByTitle(request.title().trim());
+            boolean deleted = deleteChangeableByTitle(request.title().trim(), userDetails);
             if (deleted) {
                 response.put("success", true);
                 response.put("message", "Event deleted successfully");

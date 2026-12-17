@@ -98,7 +98,19 @@ The records are nested in the controller, as in Toolchain. Two bodies stay maps:
 
 ## REST operations
 
-Every route requires a signed-in account (`/api/calendar/**` in `SecurityConfig`).
+Every route requires a signed-in account (`/api/calendar/**` in `SecurityConfig`), except `GET /public/events`, which anyone may read.
+
+**Main events and personal items.** A main event is a shared entry (no `individual`) that is not an appointment; breaks are main events too. Only an Admin changes them: through the admin page's `/admin/events` routes, or with `individual: ""` on `add_event`. A personal item belongs to its `individual`, and only that account reads or changes it, Admin or not:
+- writes from anyone else are always filed under the signed-in account;
+- `edit/{id}` and `delete/{id}` answer 403 for an entry the caller may not change, and an edit never moves an item to another owner;
+- `delete_event` and `delete_events` remove only the entries with that title that the caller may change;
+- `add_bulk`, which is also the backup restore, lets an Admin keep each item's owner;
+- `POST /add` (the Slack import) and the break writes are Admin only in `SecurityConfig`.
+
+| Method | Path | Who | Answer |
+|---|---|---|---|
+| GET | `/public/events` | anyone, signed in or not | `PublicEventView` list: the main events with `id`, `date`, `title`, `description`, `type`, `period`, `break`, `name`, and never `individual`, `classPeriod` or `groupName` |
+| GET | `/personal/events` | signed in | `EventView` list of the caller's own items only |
 
 | Method | Route | Request DTO | Response |
 | --- | --- | --- | --- |
@@ -128,7 +140,7 @@ Test them with the VS Code REST Client and [`api/calendar.http`](../api/calendar
 
 These are unchanged here and are the next things to fix:
 
-- Anyone signed in can edit or delete any event or break by id; there is no owner or teacher check (UGRC-CSA/Pages#77).
+- The backup restore posts to `add_bulk` without signing in, so `/api/calendar/**` refuses it (401). This was already the case before the ownership rules.
 - Delete by title removes every user's events with that title.
 - Creating a break with `moveToNextNonBreakDay` (the default) moves everyone's events on that date.
 - `CalendarIssue*` (`/api/calendar/issues`) and the admin page controller are still in `mvc/slack`. `SlackController` stays there too: it receives every Slack message, not only weekly plans.

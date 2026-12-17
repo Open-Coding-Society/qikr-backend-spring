@@ -19,6 +19,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
@@ -27,6 +28,10 @@ import org.mockito.MockitoAnnotations;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -59,6 +64,18 @@ public class CalendarEventApiRestControllerTest {
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(json))
                 .build();
+    }
+
+    @AfterEach
+    public void signOut() {
+        SecurityContextHolder.clearContext();
+    }
+
+    /** Signs a user in for the next requests, as the JWT filter would. */
+    static void signIn(String uid, String... roles) {
+        UserDetails user = User.withUsername(uid).password("ignored").authorities(roles).build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
     }
 
     private static CalendarEventEntity sampleEvent() {
@@ -114,6 +131,7 @@ public class CalendarEventApiRestControllerTest {
     @Test
     public void addEventFillsDefaultsAndReturnsTheSavedEvent() throws Exception {
         when(calendarEventService.saveEvent(any())).thenAnswer(call -> call.getArgument(0));
+        signIn("hop", "ROLE_USER", "ROLE_STUDENT");
 
         mvc.perform(post("/api/calendar/add_event")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -167,6 +185,7 @@ public class CalendarEventApiRestControllerTest {
         when(calendarEventService.getEventById(7)).thenReturn(event);
         when(calendarEventService.updateEventById(anyInt(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(true);
+        signIn("toby", "ROLE_USER", "ROLE_ADMIN"); // a shared event is an Admin's to change
 
         // Like the calendar page, it sends no classPeriod; it leaves out type, groupName and individual too.
         mvc.perform(put("/api/calendar/edit/7")
