@@ -35,6 +35,7 @@ public class CalendarEventEntity {
     
     // Break-specific fields
     private boolean isBreak = false; // Flag to indicate if this is a break event
+    private boolean isMain = false; // an Admin's main event, shown on the public calendar (set only by Admin writes)
     private String name; // Break name (e.g., "Winter Break") - used when isBreak is true
 
     // Default constructor
@@ -152,6 +153,14 @@ public class CalendarEventEntity {
 
     public void setBreak(boolean isBreak) {
         this.isBreak = isBreak;
+    }
+
+    public boolean isMain() {
+        return isMain;
+    }
+
+    public void setMain(boolean isMain) {
+        this.isMain = isMain;
     }
 
     public String getName() {

@@ -16,6 +16,7 @@
     "member_or_sync": ["ROLE_ADMIN", "ROLE_ASSIGNMENT_SYNC", "ROLE_STUDENT", "ROLE_TEACHER", "ROLE_USER"]
   },
   "free": [
+    "GET /api/calendar/public/events",
     "POST /api/cs-pathway/setup-report/{pairingCode}",
     "GET /api/grades/read-gist/{id}",
     "GET /api/leaderboard",
@@ -56,7 +57,9 @@
     "/api/assignment_gradingsystem": { "GET": "staff", "POST": "staff", "PUT": "staff", "DELETE": "staff" },
     "/api/assignments/auto-create": { "POST": "member_or_sync" },
     "/api/assignments/{}/similarity": { "GET": "staff", "POST": "staff" },
+    "/api/calendar/add": { "POST": "admin" },
     "/api/calendar/admin": { "POST": "admin", "PUT": "admin", "DELETE": "admin" },
+    "/api/calendar/breaks": { "POST": "admin", "PUT": "admin", "DELETE": "admin" },
     "/api/certificates/create": { "POST": "staff" },
     "/api/certificates/update/{}": { "PUT": "staff" },
     "/api/certificates/{}": { "DELETE": "staff" },

@@ -16,7 +16,7 @@ public class CalendarEventTableInitializerTest {
 
     private static final List<String> ALL_COLUMNS = List.of(
             "id", "date", "title", "description", "type", "period",
-            "class_period", "group_name", "individual", "is_break", "name");
+            "class_period", "group_name", "individual", "is_break", "name", "is_main");
 
     private SingleConnectionDataSource dataSource;
     private JdbcTemplate jdbcTemplate;

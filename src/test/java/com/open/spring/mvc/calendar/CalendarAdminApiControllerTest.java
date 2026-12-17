@@ -75,6 +75,7 @@ public class CalendarAdminApiControllerTest {
         verify(calendarEventService).saveEvent(saved.capture());
         assertEquals("", saved.getValue().getIndividual());
         assertEquals("event", saved.getValue().getType());
+        assertEquals(true, saved.getValue().isMain());
     }
 
     @Test
@@ -117,6 +118,7 @@ public class CalendarAdminApiControllerTest {
         CalendarEventEntity shared = entry(7, "Demo day", "");
         when(calendarEventService.getEventById(7)).thenReturn(shared);
         when(calendarEventService.getEventsByDate(DAY)).thenReturn(List.of(shared));
+        when(calendarEventService.saveEvent(any())).thenAnswer(call -> call.getArgument(0));
 
         mvc.perform(put("/api/calendar/admin/events/7").contentType(MediaType.APPLICATION_JSON).header("X-Origin", "client")
                 .content("{\"newTitle\":\"Demo day\",\"date\":\"2026-12-18\",\"description\":\"Moved\",\"period\":\"CSA\",\"individual\":\"toby\"}"))

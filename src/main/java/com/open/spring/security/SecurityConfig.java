@@ -192,6 +192,13 @@ public class SecurityConfig {
                         .requestMatchers("/api/assignment_gradingsystem/**").hasAnyAuthority("ROLE_TEACHER", "ROLE_ADMIN")
                         .requestMatchers("/api/grades/**").hasAnyAuthority("ROLE_USER", "ROLE_ADMIN", "ROLE_TEACHER", "ROLE_STUDENT")
                         .requestMatchers("/api/progress/**").hasAnyAuthority("ROLE_TEACHER", "ROLE_ADMIN")
+                        // the main calendar, for anyone: shared entries and breaks with their public fields only
+                        .requestMatchers(HttpMethod.GET, "/api/calendar/public/events").permitAll()
+                        // main events change only by Admins: the Slack import and the school breaks
+                        .requestMatchers(HttpMethod.POST, "/api/calendar/add").hasAuthority("ROLE_ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/calendar/breaks/**").hasAuthority("ROLE_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/calendar/breaks/**").hasAuthority("ROLE_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/calendar/breaks/**").hasAuthority("ROLE_ADMIN")
                         // the admin page's calendar routes (shared entries): Admins only, ahead of the rest of /api/calendar/**
                         .requestMatchers("/api/calendar/admin/**").hasAuthority("ROLE_ADMIN")
                         .requestMatchers("/api/calendar/**").hasAnyAuthority("ROLE_USER", "ROLE_ADMIN", "ROLE_TEACHER", "ROLE_STUDENT")

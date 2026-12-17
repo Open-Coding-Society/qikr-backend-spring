@@ -58,6 +58,7 @@ public class CalendarAdminApiController {
         }
         CalendarEventEntity entry = new CalendarEventEntity(date, title, trimmed(request.description()), "event",
                 trimmed(request.period()), "", "", "");
+        entry.setMain(true); // made on the admin page: a main event, on the public calendar
         return ResponseEntity.ok(EventView.from(calendarEventService.saveEvent(entry)));
     }
 
@@ -85,7 +86,13 @@ public class CalendarAdminApiController {
         }
         calendarEventService.updateEventById(id, title, trimmed(request.description()), date, trimmed(request.period()),
                 entry.getType(), entry.getClassPeriod(), entry.getGroupName(), "");
-        return ResponseEntity.ok(EventView.from(calendarEventService.getEventById(id)));
+        // saving on the admin page makes it a main event, which publishes a shared entry from before isMain
+        CalendarEventEntity saved = calendarEventService.getEventById(id);
+        if (!saved.isMain()) {
+            saved.setMain(true);
+            saved = calendarEventService.saveEvent(saved);
+        }
+        return ResponseEntity.ok(EventView.from(saved));
     }
 
     /** DELETE /api/calendar/admin/events/{id}: remove a shared entry. */
