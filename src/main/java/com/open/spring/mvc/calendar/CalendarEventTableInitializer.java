@@ -36,6 +36,8 @@ public class CalendarEventTableInitializer {
         // NOT NULL needs a default so existing rows can take the new column.
         LATER_COLUMNS.put("is_break", "boolean NOT NULL DEFAULT FALSE");
         LATER_COLUMNS.put("name", "varchar(255)");
+        // an Admin's main event (public); rows from before it existed stay signed-in only
+        LATER_COLUMNS.put("is_main", "boolean NOT NULL DEFAULT FALSE");
     }
 
     private final JdbcTemplate jdbcTemplate;
@@ -70,7 +72,8 @@ public class CalendarEventTableInitializer {
                     + dialect.quote("group_name") + " varchar(255), "
                     + dialect.quote("individual") + " varchar(255), "
                     + dialect.quote("is_break") + " boolean NOT NULL DEFAULT FALSE, "
-                    + dialect.quote("name") + " varchar(255))");
+                    + dialect.quote("name") + " varchar(255), "
+                    + dialect.quote("is_main") + " boolean NOT NULL DEFAULT FALSE)");
         } catch (DataAccessException e) {
             logger.warn("Could not create calendar_events table: {}", e.getMessage());
         }

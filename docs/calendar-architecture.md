@@ -100,11 +100,13 @@ The records are nested in the controller, as in Toolchain. Two bodies stay maps:
 
 Every route requires a signed-in account (`/api/calendar/**` in `SecurityConfig`), except `GET /public/events`, which anyone may read.
 
-**Main events and personal items.** A main event is a shared entry (no `individual`) that is not an appointment; breaks are main events too. Only an Admin changes them: through the admin page's `/admin/events` routes, or with `individual: ""` on `add_event`. A personal item belongs to its `individual`, and only that account reads or changes it, Admin or not:
+**Main events and personal items.** A main event is a break, or an entry an Admin made main: `is_main`, set by the admin page's `/admin/events` routes and by an Admin's `add_event` with `individual: ""`.
+- Shared entries from before `is_main` (the old calendar page let any signed-in account save one) stay visible only to signed-in accounts, through `/events`, and only an Admin changes them. Saving one on the admin page makes it main.
+- `CalendarEventTableInitializer` adds `is_main` (default false) to older tables, so no existing row goes public by itself. A personal item belongs to its `individual`, and only that account reads or changes it, Admin or not:
 - writes from anyone else are always filed under the signed-in account;
 - `edit/{id}` and `delete/{id}` answer 403 for an entry the caller may not change, and an edit never moves an item to another owner;
-- `delete_event` and `delete_events` remove only the entries with that title that the caller may change;
-- `add_bulk`, which is also the backup restore, lets an Admin keep each item's owner;
+- `delete_event` and `delete_events` remove only the entries with that title that the caller may change, and never a break (breaks are removed through `/breaks/{id}`);
+- `add_bulk`, which is also the backup restore, lets an Admin keep each item's owner (none stays none) and its `main` flag;
 - `POST /add` (the Slack import) and the break writes are Admin only in `SecurityConfig`.
 
 | Method | Path | Who | Answer |

@@ -60,6 +60,7 @@ public class CalendarOwnershipTest {
     private CalendarEventEntity nikosTask;
     private CalendarEventEntity appointment;
     private CalendarEventEntity winterBreak;
+    private CalendarEventEntity legacyShared;
 
     @BeforeEach
     public void setup() {
@@ -70,13 +71,17 @@ public class CalendarOwnershipTest {
                         .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build()))
                 .build();
         main = entry(1, "Demo day", "event", "", "");
+        main.setMain(true);
+        // a shared entry a student saved on the old page (individual ""), from before isMain: never public
+        legacyShared = entry(6, "Team A: finish rubric", "event", "", "Team A");
         hopsTask = entry(2, "Demo day", "event", "hop", "Team A");
         nikosTask = entry(3, "Grade quizzes", "event", "niko", "");
         appointment = entry(4, "Office hours", "appointment", "", "P3 group");
         winterBreak = new CalendarEventEntity(DAY, "Winter Break", "School is out", true);
         ReflectionTestUtils.setField(winterBreak, "id", 5L);
-        when(calendarEventService.getAllEvents()).thenReturn(List.of(main, hopsTask, nikosTask, appointment, winterBreak));
-        when(calendarEventService.getEventById(anyInt())).thenAnswer(call -> List.of(main, hopsTask, nikosTask, appointment, winterBreak)
+        when(calendarEventService.getAllEvents()).thenReturn(List.of(main, hopsTask, nikosTask, appointment, winterBreak, legacyShared));
+        when(calendarEventService.getEventsByDate(DAY)).thenReturn(List.of(main, hopsTask, nikosTask, appointment, winterBreak, legacyShared));
+        when(calendarEventService.getEventById(anyInt())).thenAnswer(call -> List.of(main, hopsTask, nikosTask, appointment, winterBreak, legacyShared)
                 .stream().filter(e -> e.getId() == ((Integer) call.getArgument(0)).longValue()).findFirst().orElse(null));
         when(calendarEventService.deleteEventById(anyInt())).thenReturn(true);
         when(calendarEventService.updateEventById(anyInt(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(true);
@@ -103,7 +108,7 @@ public class CalendarOwnershipTest {
                 .andExpect(jsonPath("$[0].title").value("Demo day"))
                 .andExpect(jsonPath("$[1].break").value(true))
                 .andReturn().getResponse().getContentAsString();
-        for (String hidden : List.of("individual", "classPeriod", "groupName", "hop", "niko", "Office hours", "Team A")) {
+        for (String hidden : List.of("individual", "classPeriod", "groupName", "hop", "niko", "Office hours", "Team A", "rubric")) {
             assertFalse(body.contains(hidden), "the public calendar must not carry " + hidden);
         }
     }
@@ -184,7 +189,8 @@ public class CalendarOwnershipTest {
         mvc.perform(post("/api/calendar/add_event").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"Showcase\",\"date\":\"2026-12-21\",\"individual\":\"\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.individual").value(""));
+                .andExpect(jsonPath("$.individual").value(""))
+                .andExpect(jsonPath("$.main").value(true));
     }
 
     @Test
@@ -197,6 +203,31 @@ public class CalendarOwnershipTest {
         ArgumentCaptor<CalendarEventEntity> saved = ArgumentCaptor.forClass(CalendarEventEntity.class);
         verify(calendarEventService, org.mockito.Mockito.times(2)).saveEvent(saved.capture());
         assertEquals(List.of("hop", ""), saved.getAllValues().stream().map(CalendarEventEntity::getIndividual).toList());
+    }
+
+    @Test
+    public void anAdminsMainEventNeverTakesOverSomeonesItemWithTheSameTitle() throws Exception {
+        signIn("toby", ADMIN);
+        // hop has a personal "Demo day" on DAY too; the Admin's shared one updates only the shared "Demo day"
+        mvc.perform(post("/api/calendar/add_event").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Demo day\",\"date\":\"2026-12-18\",\"individual\":\"\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.main").value(true));
+        assertEquals("hop", hopsTask.getIndividual());
+    }
+
+    @Test
+    public void aRestoreKeepsSharedEntriesSharedAndOnlyBackedUpMainEventsMain() throws Exception {
+        signIn("toby", ADMIN);
+        mvc.perform(post("/api/calendar/add_bulk").contentType(MediaType.APPLICATION_JSON)
+                        .content("[{\"title\":\"Imported plan\",\"date\":\"2026-12-20\"},"
+                                + "{\"title\":\"Showcase\",\"date\":\"2026-12-21\",\"individual\":\"\",\"main\":true}]"))
+                .andExpect(status().isOk());
+        ArgumentCaptor<CalendarEventEntity> saved = ArgumentCaptor.forClass(CalendarEventEntity.class);
+        verify(calendarEventService, org.mockito.Mockito.times(2)).saveEvent(saved.capture());
+        assertEquals(List.of("", ""), saved.getAllValues().stream().map(CalendarEventEntity::getIndividual).toList());
+        assertEquals(List.of(false, true), saved.getAllValues().stream().map(CalendarEventEntity::isMain).toList());
     }
 
     @Test

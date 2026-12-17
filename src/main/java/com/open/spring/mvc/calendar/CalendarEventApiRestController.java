@@ -38,7 +38,7 @@ public class CalendarEventApiRestController {
 
     /** DTO for one event to add (add_event, add_bulk, and each item of add_events). Dates are YYYY-MM-DD. */
     public record EventRequest(String title, String date, String description, String type, String period,
-                               String classPeriod, String groupName, String individual) {}
+                               String classPeriod, String groupName, String individual, Boolean main) {}
 
     /**
      * DTO for the edit/{id} body; the calendar page sends the title as newTitle.
@@ -56,10 +56,10 @@ public class CalendarEventApiRestController {
      */
     public record EventView(Long id, LocalDate date, String title, String description, String type, String period,
                             String classPeriod, String groupName, String individual,
-                            @JsonProperty("break") boolean breakDay, String name) {
+                            @JsonProperty("break") boolean breakDay, String name, boolean main) {
         static EventView from(CalendarEventEntity e) {
             return new EventView(e.getId(), e.getDate(), e.getTitle(), e.getDescription(), e.getType(), e.getPeriod(),
-                    e.getClassPeriod(), e.getGroupName(), e.getIndividual(), e.isBreak(), e.getName());
+                    e.getClassPeriod(), e.getGroupName(), e.getIndividual(), e.isBreak(), e.getName(), e.isMain());
         }
 
         static List<EventView> from(List<CalendarEventEntity> events) {
@@ -187,8 +187,9 @@ public class CalendarEventApiRestController {
             String groupName = orDefault(item.groupName(), "");
             // add_bulk is also the backup restore (ImportsController): an Admin keeps each item's owner from the
             // backup; everyone else writes only their own items
-            String individual = isAdmin(userDetails) && item.individual() != null
-                    ? item.individual().trim()
+            boolean restoring = isAdmin(userDetails);
+            String individual = restoring
+                    ? orDefault(item.individual(), "").trim()
                     : writableIndividual(userDetails, item.individual());
             if (individual == null) {
                 return; // nobody is signed in
@@ -196,6 +197,7 @@ public class CalendarEventApiRestController {
 
             LocalDate date = LocalDate.parse(dateStr);
             CalendarEventEntity event = new CalendarEventEntity(date, title, description, type, period, classPeriod, groupName, individual);
+            event.setMain(restoring && individual.isEmpty() && Boolean.TRUE.equals(item.main()));
             calendarEventService.saveEvent(event);
         }
     }
@@ -257,7 +259,7 @@ public class CalendarEventApiRestController {
             // Check for duplicate (same title and date)
                 CalendarEventEntity existingEvent = (individual != null && !individual.isBlank())
                     ? calendarEventService.findByTitleAndDateAndIndividual(title.trim(), date, individual.trim())
-                    : calendarEventService.findByTitleAndDate(title.trim(), date);
+                    : sharedEntry(title.trim(), date); // never someone's personal item with the same title
             if (existingEvent != null) {
                 // Update existing event instead of creating duplicate
                 existingEvent.setDescription(description);
@@ -266,11 +268,15 @@ public class CalendarEventApiRestController {
                 existingEvent.setClassPeriod(classPeriod);
                 existingEvent.setGroupName(groupName);
                 existingEvent.setIndividual(individual);
+                if (individual.isEmpty()) {
+                    existingEvent.setMain(true); // only an Admin reaches a shared entry here (writableIndividual)
+                }
                 CalendarEventEntity updatedEvent = calendarEventService.saveEvent(existingEvent);
                 return ResponseEntity.ok(EventView.from(updatedEvent));
             }
 
             CalendarEventEntity event = new CalendarEventEntity(date, title, description, type, period, classPeriod, groupName, individual);
+            event.setMain(individual.isEmpty()); // an Admin's shared entry is a main event
             CalendarEventEntity savedEvent = calendarEventService.saveEvent(event);
 
             // Return the full event object with id
@@ -544,9 +550,14 @@ public class CalendarEventApiRestController {
     private static final String CANNOT_CHANGE =
             "You can change only your own calendar items. Main events are changed by Admins.";
 
-    /** A main event: shared (no individual) and not an appointment. Breaks are main events too. */
+    /**
+     * A main event, shown to everyone: a break, or an entry an Admin made main (isMain) that has no owner and is not an
+     * appointment. Shared entries from before isMain existed (the old page let any signed-in user save one) stay
+     * visible only to signed-in accounts, through /events, until an Admin saves them on the admin page.
+     */
     static boolean isMainEvent(CalendarEventEntity event) {
-        return trimmed(event.getIndividual()).isEmpty() && !"appointment".equalsIgnoreCase(trimmed(event.getType()));
+        return event.isBreak() || (event.isMain() && trimmed(event.getIndividual()).isEmpty()
+                && !"appointment".equalsIgnoreCase(trimmed(event.getType())));
     }
 
     private static boolean isAdmin(UserDetails userDetails) {
@@ -574,6 +585,16 @@ public class CalendarEventApiRestController {
         }
         String me = resolveIndividual(userDetails);
         return me == null || me.isBlank() ? null : me; // null: nobody is signed in, so nothing is written
+    }
+
+    /** A shared (no owner) entry with this title on this date, not a break; null if there is none. */
+    private CalendarEventEntity sharedEntry(String title, LocalDate date) {
+        for (CalendarEventEntity event : calendarEventService.getEventsByDate(date)) {
+            if (!event.isBreak() && trimmed(event.getIndividual()).isEmpty() && title.equals(trimmed(event.getTitle()))) {
+                return event;
+            }
+        }
+        return null;
     }
 
     /** Deletes the entries with this title that the caller may change; true if any went. */
